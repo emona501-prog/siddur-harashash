@@ -37,7 +37,7 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 .words .on{color:var(--light)} .words .past{color:var(--ink)}
 </style>
 <header class="head">
-  <div class="meta"><span class="draft">טיוטה לבדיקה · 1.1.1</span><div class="bar"><i id="barfill"></i></div><span id="count"></span></div>
+  <div class="meta"><span class="draft">טיוטה לבדיקה · 1.1.2</span><div class="bar"><i id="barfill"></i></div><span id="count"></span></div>
   <h1 id="word"></h1>
   <div id="sub"></div>
   <div class="words" id="words"></div>
@@ -79,11 +79,11 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
   <button id="head" type="button" aria-pressed="false">תנועת ראש</button>
 </nav>
 <button id="upd" type="button" hidden style="margin:0 12px 6px;border:0;border-radius:11px;padding:10px;font-weight:700;background:#f3c96b;color:#0b1129">יש גרסה חדשה. לחץ כאן לעדכון</button>
-<div id="hs" hidden style="margin:0 12px 6px;font-size:.82rem;color:#a9b1d1;display:none;align-items:center;gap:8px">
+<div id="hs" hidden style="margin:0 12px 6px;font-size:.82rem;color:#a9b1d1;display:none;align-items:center;gap:8px;flex-wrap:wrap">
   <video id="cam" playsinline muted style="flex:none;width:46px;height:46px;border-radius:50%;object-fit:cover;transform:scaleX(-1);background:#000"></video>
   <span id="hdot" style="width:10px;height:10px;border-radius:50%;background:#7a2b2b;flex:none"></span>
-  <span id="hmsg" style="flex:1">מפעיל מצלמה...</span>
-  <span style="flex:none;width:90px;height:8px;border-radius:9px;background:rgba(255,255,255,.14);position:relative;direction:ltr"><i id="hbar" style="position:absolute;top:-2px;left:50%;width:4px;height:12px;border-radius:2px;background:#f3c96b"></i></span>
+  <span id="hmsg" style="flex:1;min-width:0">מפעיל מצלמה...</span>
+  <span style="flex:1 1 100%;order:9;height:8px;margin:2px 0;border-radius:9px;background:rgba(255,255,255,.14);position:relative;direction:ltr"><i id="hbar" style="position:absolute;top:-2px;left:50%;width:4px;height:12px;border-radius:2px;background:#f3c96b"></i></span>
   <button id="hless" type="button" style="flex:none;border:1px solid #33427f;background:none;border-radius:8px;padding:2px 8px;font-size:.78rem" aria-label="פחות רגיש">−</button><button id="hmore" type="button" style="flex:none;border:1px solid #33427f;background:none;border-radius:8px;padding:2px 8px;font-size:.78rem" aria-label="יותר רגיש">+</button><button id="hflip" type="button" style="flex:none;border:1px solid #33427f;background:none;border-radius:8px;padding:2px 8px;font-size:.78rem">החלף כיוון</button>
 </div>
 
@@ -194,12 +194,15 @@ function onFace(r){
 async function headLoop(){ while(HG.on){ try{ if($('cam').readyState>=2) await HG.fd.send({image:$('cam')}) }catch(e){} await new Promise(r=>setTimeout(r,90)) } }
 async function setHead(on){
   const b=$('head'), box=$('hs');
+  if(HG.busy) return; HG.busy=true; try{ await setHead2(on,b,box) } finally{ HG.busy=false } }
+async function setHead2(on,b,box){
   if(!on){ HG.on=false; if(HG.stream) HG.stream.getTracks().forEach(t=>t.stop()); HG.stream=null; box.style.display='none'; b.classList.remove('on'); b.setAttribute('aria-pressed',false); try{HG.lock&&HG.lock.release()}catch(e){} return }
   box.hidden=false; box.style.display='flex'; hmsg('מפעיל מצלמה...',false);
   try{
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia) throw new Error('nocam');
     HG.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:320},height:{ideal:240}},audio:false});
-    const v=$('cam'); v.srcObject=HG.stream; await v.play();
+    const v=$('cam'); v.autoplay=true; v.muted=true; v.srcObject=HG.stream; v.play().catch(()=>{});
+    await new Promise(r=>{ if(v.readyState>=2) return r(); v.addEventListener('loadeddata',r,{once:true}); setTimeout(r,4000) });
     hmsg('טוען זיהוי פנים...',false);
     if(!HG.fd){ await loadScript('mp/face_detection.js'); HG.fd=new FaceDetection({locateFile:f=>'mp/'+f}); HG.fd.setOptions({model:'short',minDetectionConfidence:.6}); HG.fd.onResults(onFace); await HG.fd.initialize() }
     HG.on=true; HG.base=0; HG.cal=0; HG.armed=true; HG.seen=Date.now(); b.classList.add('on'); b.setAttribute('aria-pressed',true);
@@ -216,7 +219,7 @@ $('hmore').onclick=()=>setTh(HG.th-.03); $('hless').onclick=()=>setTh(HG.th+.03)
 $('hflip').onclick=()=>{ HG.flip=!HG.flip; HG.base=-HG.base; try{localStorage.setItem('hflip',HG.flip?'1':'0')}catch(e){} };
 
 // ----- עדכון בתוך האפליקציה: בודק אם עלתה גרסה חדשה, ומציע לטעון אותה -----
-const VERSION="1.1.1";
+const VERSION="1.1.2";
 async function checkUpdate(){ try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); const v=(await r.json()).version;
   if(v&&v!==VERSION){ const b=$('upd'); b.hidden=false; b.onclick=()=>{ try{sessionStorage.setItem('beat',i)}catch(e){} location.replace(location.pathname+'?v='+encodeURIComponent(v)) } } }catch(e){} }
 try{ const b=sessionStorage.getItem('beat'); if(b!==null){ sessionStorage.removeItem('beat'); i=Math.max(0,Math.min(B.length-1,b|0)); render(false) } }catch(e){}
