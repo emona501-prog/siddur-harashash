@@ -37,7 +37,7 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 .words .on{color:var(--light)} .words .past{color:var(--ink)}
 </style>
 <header class="head">
-  <div class="meta"><span class="draft">טיוטה לבדיקה · 1.1.2</span><div class="bar"><i id="barfill"></i></div><span id="count"></span></div>
+  <div class="meta"><span class="draft">טיוטה לבדיקה · 1.1.3</span><div class="bar"><i id="barfill"></i></div><span id="count"></span></div>
   <h1 id="word"></h1>
   <div id="sub"></div>
   <div class="words" id="words"></div>
@@ -174,13 +174,13 @@ window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude
 
 // ----- תנועת ראש: הפניית הראש לצד אחד וחזרה = הבא, לצד השני = הקודם -----
 // המדד: כמה האף זז הצידה ביחס לאמצע שבין העיניים. נענוע קדימה ואחורה בתפילה לא משנה אותו.
-const HG={th:.17,cal:0,on:false,stream:null,fd:null,base:0,armed:true,last:0,flip:false,seen:0};
+const HG={sent:0,got:0,err:'',th:.17,cal:0,on:false,stream:null,fd:null,base:0,armed:true,last:0,flip:false,seen:0};
 try{HG.flip=localStorage.getItem('hflip')==='1'; const s=+localStorage.getItem('hth'); if(s>=.08&&s<=.4) HG.th=s}catch(e){}
 function hmsg(m,ok){ $('hmsg').textContent=m; $('hdot').style.background=ok?'#4caf6a':'#7a2b2b' }
 function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load')); document.head.appendChild(s) }) }
 function onFace(r){
-  const d=r.detections&&r.detections[0];
-  if(!d){ if(Date.now()-HG.seen>1200){ HG.cal=0; hmsg('לא רואה פנים. החזק את הטלפון מול הפנים',false) } return }
+  HG.got++; const d=r.detections&&r.detections[0];
+  if(!d){ if(Date.now()-HG.seen>1200){ HG.cal=0; hmsg('לא רואה פנים. החזק את הטלפון מול הפנים ('+HG.sent+'/'+HG.got+(HG.err?' '+HG.err:'')+')',false) } return }
   HG.seen=Date.now();
   const L=d.landmarks, mx=(L[0].x+L[1].x)/2, ed=Math.abs(L[0].x-L[1].x)||.001;
   let yaw=(L[2].x-mx)/ed; if(HG.flip) yaw=-yaw;
@@ -191,7 +191,14 @@ function onFace(r){
   else if(HG.armed&&Math.abs(rel)>HG.th&&Date.now()-HG.last>700){ HG.armed=false; HG.last=Date.now(); go(rel>0?1:-1) }
   if(Date.now()-HG.last>1500||!HG.armed) hmsg(HG.armed?'מוכן. הפנה את הראש הצידה וחזור':'החזר את הראש למרכז',true);
 }
-async function headLoop(){ while(HG.on){ try{ if($('cam').readyState>=2) await HG.fd.send({image:$('cam')}) }catch(e){} await new Promise(r=>setTimeout(r,90)) } }
+async function headLoop(){
+  const v=$('cam'), cv=document.createElement('canvas'), cx=cv.getContext('2d',{willReadFrequently:true});
+  while(HG.on){
+    try{ if(v.readyState>=2&&v.videoWidth){
+      const k=Math.min(1,320/Math.max(v.videoWidth,v.videoHeight)); cv.width=Math.round(v.videoWidth*k); cv.height=Math.round(v.videoHeight*k);
+      cx.drawImage(v,0,0,cv.width,cv.height); HG.sent++; await HG.fd.send({image:cv}) }   // שולחים תמונה מצוירת ולא את הווידאו עצמו
+    }catch(e){ HG.err=(e&&(e.message||e.name))||String(e) }
+    await new Promise(r=>setTimeout(r,90)) } }
 async function setHead(on){
   const b=$('head'), box=$('hs');
   if(HG.busy) return; HG.busy=true; try{ await setHead2(on,b,box) } finally{ HG.busy=false } }
@@ -204,10 +211,11 @@ async function setHead2(on,b,box){
     const v=$('cam'); v.autoplay=true; v.muted=true; v.srcObject=HG.stream; v.play().catch(()=>{});
     await new Promise(r=>{ if(v.readyState>=2) return r(); v.addEventListener('loadeddata',r,{once:true}); setTimeout(r,4000) });
     hmsg('טוען זיהוי פנים...',false);
-    if(!HG.fd){ await loadScript('mp/face_detection.js'); HG.fd=new FaceDetection({locateFile:f=>'mp/'+f}); HG.fd.setOptions({model:'short',minDetectionConfidence:.6}); HG.fd.onResults(onFace); await HG.fd.initialize() }
+    if(!HG.fd){ await loadScript('mp/face_detection.js'); HG.fd=new FaceDetection({locateFile:f=>'mp/'+f}); HG.fd.setOptions({model:'short',minDetectionConfidence:.5}); HG.fd.onResults(onFace); await HG.fd.initialize() }
     HG.on=true; HG.base=0; HG.cal=0; HG.armed=true; HG.seen=Date.now(); b.classList.add('on'); b.setAttribute('aria-pressed',true);
     try{ HG.lock=await navigator.wakeLock.request('screen') }catch(e){}
     hmsg('מחפש פנים...',false); headLoop();
+    setTimeout(()=>{ if(HG.on&&!HG.got) hmsg('הזיהוי לא מחזיר תוצאות ('+HG.sent+'/0'+(HG.err?' '+HG.err:'')+'). צלם מסך ושלח',false) },6000);
   }catch(e){
     if(HG.stream) HG.stream.getTracks().forEach(t=>t.stop()); HG.stream=null; HG.on=false;
     hmsg(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'אין אישור למצלמה. אשר מצלמה לאתר בהגדרות הדפדפן ונסה שוב':e&&e.message==='nocam'?'הדפדפן הזה לא נותן גישה למצלמה. פתח את הקישור בכרום':'תקלה: '+(e&&(e.name||'')+' '+(e.message||e))+'. צלם מסך ושלח',false);
@@ -219,7 +227,7 @@ $('hmore').onclick=()=>setTh(HG.th-.03); $('hless').onclick=()=>setTh(HG.th+.03)
 $('hflip').onclick=()=>{ HG.flip=!HG.flip; HG.base=-HG.base; try{localStorage.setItem('hflip',HG.flip?'1':'0')}catch(e){} };
 
 // ----- עדכון בתוך האפליקציה: בודק אם עלתה גרסה חדשה, ומציע לטעון אותה -----
-const VERSION="1.1.2";
+const VERSION="1.1.3";
 async function checkUpdate(){ try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); const v=(await r.json()).version;
   if(v&&v!==VERSION){ const b=$('upd'); b.hidden=false; b.onclick=()=>{ try{sessionStorage.setItem('beat',i)}catch(e){} location.replace(location.pathname+'?v='+encodeURIComponent(v)) } } }catch(e){} }
 try{ const b=sessionStorage.getItem('beat'); if(b!==null){ sessionStorage.removeItem('beat'); i=Math.max(0,Math.min(B.length-1,b|0)); render(false) } }catch(e){}
