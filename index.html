@@ -37,7 +37,7 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 .words .on{color:var(--light)} .words .past{color:var(--ink)}
 </style>
 <header class="head">
-  <div class="meta"><span class="draft">טיוטה לבדיקה · 1.0.2</span><div class="bar"><i id="barfill"></i></div><span id="count"></span></div>
+  <div class="meta"><span class="draft">טיוטה לבדיקה · 1.1.0</span><div class="bar"><i id="barfill"></i></div><span id="count"></span></div>
   <h1 id="word"></h1>
   <div id="sub"></div>
   <div class="words" id="words"></div>
@@ -66,7 +66,7 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 .sheet[hidden]{display:none}
 .sheet b{color:var(--cool)}
 .ctl{display:flex;gap:8px;padding:8px 12px 4px}
-.ctl button{flex:1;border:1px solid var(--line);background:rgba(21,31,71,.8);border-radius:11px;padding:9px 6px;font-weight:700}
+.ctl button{flex:1;font-size:.9rem;border:1px solid var(--line);background:rgba(21,31,71,.8);border-radius:11px;padding:9px 6px;font-weight:700}
 .ctl .on{background:var(--cool);color:var(--night);border-color:var(--cool)}
 .ctl button:disabled{opacity:.4}
 .hint{font-size:.72rem;color:var(--dim);text-align:center;margin:0;padding:0 12px 8px}
@@ -76,9 +76,17 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
   <button id="prev" type="button">הקודם</button>
   <button id="auto" type="button" aria-pressed="false">קצב אוטומטי</button>
   <button id="why" type="button" aria-pressed="false">הסבר</button>
+  <button id="head" type="button" aria-pressed="false">תנועת ראש</button>
 </nav>
 <button id="upd" type="button" hidden style="margin:0 12px 6px;border:0;border-radius:11px;padding:10px;font-weight:700;background:#f3c96b;color:#0b1129">יש גרסה חדשה. לחץ כאן לעדכון</button>
-<p class="hint">נגיעה במסך: הבא. החלקה: קדימה ואחורה. תנועת ראש תפעל בגרסת האפליקציה.</p>
+<div id="hs" hidden style="margin:0 12px 6px;font-size:.82rem;color:#a9b1d1;display:none;align-items:center;gap:8px">
+  <span id="hdot" style="width:10px;height:10px;border-radius:50%;background:#7a2b2b;flex:none"></span>
+  <span id="hmsg" style="flex:1">מפעיל מצלמה...</span>
+  <span style="flex:none;width:90px;height:8px;border-radius:9px;background:rgba(255,255,255,.14);position:relative;direction:ltr"><i id="hbar" style="position:absolute;top:-2px;left:50%;width:4px;height:12px;border-radius:2px;background:#f3c96b"></i></span>
+  <button id="hflip" type="button" style="flex:none;border:1px solid #33427f;background:none;border-radius:8px;padding:2px 8px;font-size:.78rem">החלף כיוון</button>
+</div>
+<video id="cam" playsinline muted style="position:absolute;width:2px;height:2px;opacity:0;pointer-events:none"></video>
+<p class="hint">נגיעה במסך: הבא. החלקה: קדימה ואחורה. תנועת ראש: הפניית הראש הצידה וחזרה.</p>
 </div>
 
 <script>
@@ -163,8 +171,49 @@ function start(d){ i=Math.max(0,Math.min(B.length-1,(d&&d.i)|0)); render(false) 
 window.claude?.hot?.snapshot?.(()=>({i}));
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data??{});
 
+// ----- תנועת ראש: הפניית הראש לצד אחד וחזרה = הבא, לצד השני = הקודם -----
+// המדד: כמה האף זז הצידה ביחס לאמצע שבין העיניים. נענוע קדימה ואחורה בתפילה לא משנה אותו.
+const HG={cal:0,on:false,stream:null,fd:null,base:0,armed:true,last:0,flip:false,seen:0};
+try{HG.flip=localStorage.getItem('hflip')==='1'}catch(e){}
+function hmsg(m,ok){ $('hmsg').textContent=m; $('hdot').style.background=ok?'#4caf6a':'#7a2b2b' }
+function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load')); document.head.appendChild(s) }) }
+function onFace(r){
+  const d=r.detections&&r.detections[0];
+  if(!d){ if(Date.now()-HG.seen>1200){ HG.cal=0; hmsg('לא רואה פנים. החזק את הטלפון מול הפנים',false) } return }
+  HG.seen=Date.now();
+  const L=d.landmarks, mx=(L[0].x+L[1].x)/2, ed=Math.abs(L[0].x-L[1].x)||.001;
+  let yaw=(L[2].x-mx)/ed; if(HG.flip) yaw=-yaw;
+  if(HG.cal<10){ HG.base=HG.cal?HG.base+(yaw-HG.base)/(HG.cal+1):yaw; HG.cal++; HG.armed=true; hmsg('מתכייל. הבט ישר אל המסך',true); return }   // כיול: עשר תמונות ראשונות קובעות את המרכז
+  const rel=yaw-HG.base;
+  $('hbar').style.left=Math.max(0,Math.min(100,50+rel*90))+'%';
+  if(Math.abs(rel)<.16){ HG.armed=true; HG.base+=(yaw-HG.base)*.03 }   // מצב מנוחה: מתכייל לאט לתנוחת הראש
+  else if(HG.armed&&Math.abs(rel)>.34&&Date.now()-HG.last>700){ HG.armed=false; HG.last=Date.now(); go(rel>0?1:-1) }
+  hmsg(HG.armed?'מוכן. הפנה את הראש הצידה וחזור':'החזר את הראש למרכז',true);
+}
+async function headLoop(){ while(HG.on){ try{ if($('cam').readyState>=2) await HG.fd.send({image:$('cam')}) }catch(e){} await new Promise(r=>setTimeout(r,90)) } }
+async function setHead(on){
+  const b=$('head'), box=$('hs');
+  if(!on){ HG.on=false; if(HG.stream) HG.stream.getTracks().forEach(t=>t.stop()); HG.stream=null; box.style.display='none'; b.classList.remove('on'); b.setAttribute('aria-pressed',false); try{HG.lock&&HG.lock.release()}catch(e){} return }
+  box.hidden=false; box.style.display='flex'; hmsg('מפעיל מצלמה...',false);
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia) throw new Error('nocam');
+    HG.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:320},height:{ideal:240}},audio:false});
+    const v=$('cam'); v.srcObject=HG.stream; await v.play();
+    hmsg('טוען זיהוי פנים...',false);
+    if(!HG.fd){ await loadScript('mp/face_detection.js'); HG.fd=new FaceDetection({locateFile:f=>'mp/'+f}); HG.fd.setOptions({model:'short',minDetectionConfidence:.6}); HG.fd.onResults(onFace); await HG.fd.initialize() }
+    HG.on=true; HG.base=0; HG.cal=0; HG.armed=true; HG.seen=Date.now(); b.classList.add('on'); b.setAttribute('aria-pressed',true);
+    try{ HG.lock=await navigator.wakeLock.request('screen') }catch(e){}
+    hmsg('מחפש פנים...',false); headLoop();
+  }catch(e){
+    if(HG.stream) HG.stream.getTracks().forEach(t=>t.stop()); HG.stream=null; HG.on=false;
+    hmsg(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'אין אישור למצלמה. אשר מצלמה לאתר בהגדרות הדפדפן ונסה שוב':e&&e.message==='nocam'?'הדפדפן הזה לא נותן גישה למצלמה. פתח את הקישור בכרום':'זיהוי הפנים לא נטען. בדוק חיבור לאינטרנט ונסה שוב',false);
+  }
+}
+$('head').onclick=()=>setHead(!HG.on);
+$('hflip').onclick=()=>{ HG.flip=!HG.flip; HG.base=-HG.base; try{localStorage.setItem('hflip',HG.flip?'1':'0')}catch(e){} };
+
 // ----- עדכון בתוך האפליקציה: בודק אם עלתה גרסה חדשה, ומציע לטעון אותה -----
-const VERSION="1.0.2";
+const VERSION="1.1.0";
 async function checkUpdate(){ try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); const v=(await r.json()).version;
   if(v&&v!==VERSION){ const b=$('upd'); b.hidden=false; b.onclick=()=>{ try{sessionStorage.setItem('beat',i)}catch(e){} location.replace(location.pathname+'?v='+encodeURIComponent(v)) } } }catch(e){} }
 try{ const b=sessionStorage.getItem('beat'); if(b!==null){ sessionStorage.removeItem('beat'); i=Math.max(0,Math.min(B.length-1,b|0)); render(false) } }catch(e){}
