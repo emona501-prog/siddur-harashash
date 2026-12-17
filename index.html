@@ -37,7 +37,7 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 .words .on{color:var(--light)} .words .past{color:var(--ink)}
 </style>
 <header class="head">
-  <div class="meta"><span class="draft">טיוטה לבדיקה · 1.0.1</span><div class="bar"><i id="barfill"></i></div><span id="count"></span></div>
+  <div class="meta"><span class="draft">טיוטה לבדיקה · 1.0.2</span><div class="bar"><i id="barfill"></i></div><span id="count"></span></div>
   <h1 id="word"></h1>
   <div id="sub"></div>
   <div class="words" id="words"></div>
@@ -164,7 +164,7 @@ window.claude?.hot?.snapshot?.(()=>({i}));
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data??{});
 
 // ----- עדכון בתוך האפליקציה: בודק אם עלתה גרסה חדשה, ומציע לטעון אותה -----
-const VERSION="1.0.1";
+const VERSION="1.0.2";
 async function checkUpdate(){ try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); const v=(await r.json()).version;
   if(v&&v!==VERSION){ const b=$('upd'); b.hidden=false; b.onclick=()=>{ try{sessionStorage.setItem('beat',i)}catch(e){} location.replace(location.pathname+'?v='+encodeURIComponent(v)) } } }catch(e){} }
 try{ const b=sessionStorage.getItem('beat'); if(b!==null){ sessionStorage.removeItem('beat'); i=Math.max(0,Math.min(B.length-1,b|0)); render(false) } }catch(e){}
